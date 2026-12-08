@@ -76,6 +76,11 @@ KV_TOKEN      = os.environ.get("KV_REST_API_TOKEN", "")
 ANTHROPIC_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
 SPORTAS_USER  = os.environ.get("SPORTAS_USER", "")
 SPORTAS_PASS  = os.environ.get("SPORTAS_PASS", "")
+# 2026-12 sportas.lt Cloudflare ėmė rodyti „Just a moment..." patikrą užsienio
+# duomenų centrams (Vercel – JAV). Lietuviško IP neblokuoja, tad sportas.lt
+# užklausos eina per mūsų Cherry Servers VPS (Šiauliai, 88.216.90.235, tinyproxy).
+# Formatas: http://user:pass@88.216.90.235:47128. Proxy leidžia TIK sportas.lt.
+SPORTAS_PROXY = os.environ.get("SPORTAS_PROXY", "").strip()
 TG_TOKEN      = os.environ.get("TELEGRAM_BOT_TOKEN", "")
 TG_CHAT       = os.environ.get("TELEGRAM_CHAT_ID", "")
 APP_TOKEN     = os.environ.get("APP_TOKEN", "")
@@ -224,6 +229,9 @@ def _session():
     # 404). Parametrą pridedam prie VISŲ šios sesijos užklausų – jei kuriam nors
     # endpointui jis nereikalingas, serveris tiesiog ignoruoja
     sess.params = {"ileisk": "1"}
+    # TIK sportas.lt sesija eina per proxy – KV, Telegram ir saitai lieka tiesiogiai
+    if SPORTAS_PROXY:
+        sess.proxies = {"http": SPORTAS_PROXY, "https": SPORTAS_PROXY}
     if not SPORTAS_USER:
         return sess
 
@@ -2231,7 +2239,7 @@ def upload_photo():
         h = hashlib.md5(img_bytes).hexdigest()
         path_md5 = f"/Uploads/UGallery/photos/{h[0:2]}/{h[2:4]}/{h[4:6]}/{h[6:8]}/{h}{ext}"
         try:
-            chk = _req.head(f"https://www.sportas.lt{path_md5}", timeout=5)
+            chk = sess.head(f"https://www.sportas.lt{path_md5}", timeout=5)
             chk_status = chk.status_code
             if chk.status_code in (200, 301, 302):
                 path = path_md5

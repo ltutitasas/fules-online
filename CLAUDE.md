@@ -233,6 +233,19 @@ nuotraukos imami iš KV (`html:{id}`, `img:{md5}`), nes Vercel ltok.lt nepasieki
 ⚠️ Nuo 2026-07 adminas pasiekiamas tik su `?ileisk=1` (be jo `/Admin/login` – 404).
 `_session()` prideda `sess.params = {"ileisk": "1"}` prie visų admin užklausų.
 
+⚠️ **Nuo 2026-12 sportas.lt Cloudflare** užsienio duomenų centrams (Vercel – JAV)
+rodo „Just a moment..." patikrą (403) → publikavimas krisdavo „Netikėtas atsakymas
+(HTTP 403)". Lietuviško IP neblokuoja. Todėl **visa sportas.lt sesija eina per mūsų
+VPS proxy**: Cherry Servers Cloud VPS (Šiauliai, `88.216.90.235`, Ubuntu 26.04,
+3,63 €/mėn), **tinyproxy** portas 47128, BasicAuth, `FilterDefaultDeny` – leidžia
+TIK `(www.)sportas.lt` (ne atviras proxy). Vercel env `SPORTAS_PROXY=http://user:pass@88.216.90.235:47128`;
+`_session()` jį deda į `sess.proxies` – KV, Telegram ir saitai eina tiesiogiai.
+- SSH: `ssh -i ~/.ssh/fules_vps root@88.216.90.235` (raktas tik vartotojo Mac'e).
+- Konfigas `/etc/tinyproxy/tinyproxy.conf`, domenų sąrašas `/etc/tinyproxy/filter`;
+  AppArmor leidimas filtrui – `/etc/apparmor.d/local/tinyproxy`. Firewall: ufw 22 + 47128.
+- Proxy kredencialai lokaliai `.env.proxy` (gitignore). Jei VPS neveikia – publikavimas
+  vėl gaus 403; patikra: `curl -x "$SPORTAS_PROXY" https://www.sportas.lt/Admin/login?ileisk=1`.
+
 ### Kategorijos (`_SPORT_CATS` + `_SITE_CATS_OVERRIDE`)
 ```python
 _SPORT_CATS = {"krepšinis": [22, 6], "futbolas": [103, 7],
@@ -426,6 +439,7 @@ Frontend (HTML/JS) yra `_INDEX_HTML` stringe, Service Worker – `_SW_JS` string
 | `KV_REST_API_URL`, `KV_REST_API_TOKEN` | Vercel env + GitHub secrets |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Vercel env + GitHub secrets |
 | `APP_TOKEN` | Vercel env – publikavimo endpointų apsauga (nenustatytas = atvira) |
+| `SPORTAS_PROXY` | Vercel env – sportas.lt užklausos per VPS proxy (žr. sportas.lt integracija) |
 | GitHub PAT (`ghp_...`) | cron-job.org Job 2 header |
 | `CYCLES` | GitHub Actions workflow input – scrape ciklų sk. viename rune (default 1) |
 
