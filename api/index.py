@@ -949,7 +949,13 @@ def run_scraper(mode="all", http_fetch=None, extra_writes=None, rss_fetch=None):
     _IMG_SEL_SITES = {s["name"] for s in _SITES if s.get("og_image_fallback") and s.get("image_selector")}
     # Jau išspręstus paveikslus imame iš KV (kitaip kiekvieną runą iš naujo
     # siųstumės dešimtis straipsnių puslapių – netelpa į Vercel 10s)
-    _existing_img = {a["id"]: a.get("image") for a in existing if a.get("image")}
+    _site_cfg_by_name = {s["name"]: s for s in _SITES}
+    def _img_ok(a):
+        return bool(a.get("image") and _fix_img(_site_cfg_by_name.get(a.get("site"), {}), a["image"]))
+    _existing_img = {a["id"]: a["image"] for a in existing if _img_ok(a)}
+    # Įrašyti su ignoruojamu paveikslu (logotipu) – vienas bandymas rasti tikrą
+    # net ir senesniems nei 6h; po to logotipas iš KV dingsta ir galioja įprasta taisyklė
+    _bad_img_ids = {a["id"] for a in existing if a.get("image") and not _img_ok(a)}
     for a in all_arts:
         if a["id"] in _existing_img and (not a.get("image") or a["site"] in _IMG_SEL_SITES):
             a["image"] = _existing_img[a["id"]]
@@ -963,6 +969,8 @@ def run_scraper(mode="all", http_fetch=None, extra_writes=None, rss_fetch=None):
     # first_seen) visada bandomi – kitaip po prastovos naujienos liktų be foto.
     _img_cut = datetime.now(timezone.utc) - timedelta(hours=6)
     def _img_worth(a):
+        if a["id"] in _bad_img_ids:
+            return True
         fs = first_seen.get(a["id"], "")
         if not fs:
             return True
@@ -994,7 +1002,6 @@ def run_scraper(mode="all", http_fetch=None, extra_writes=None, rss_fetch=None):
     # Per-saito nuotraukos URL korekcijos (fix_img) galutiniam rezultatui: selektorius
     # ir og:image jų dar nepraėjo, o iš KV atkurti/seni įrašai gali būti blogo dydžio
     # (hockey.lt _2.php 165x110 → _1 820x547). Korekcijos idempotentiškos.
-    _site_cfg_by_name = {s["name"]: s for s in _SITES}
     for a in all_arts + existing:
         _c = _site_cfg_by_name.get(a.get("site"))
         if _c and a.get("image"):

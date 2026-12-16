@@ -22,7 +22,10 @@ SITES = [
     {"name":"FK Sūduva",         "sport":"futbolas",  "sportas_source":"118",  "rss":"https://fksuduva.lt/feed/", "og_image_fallback": True, "wp_featured_api": True, "image_selector": ".post-featured-image img"},
     {"name":"FK TransINVEST",    "sport":"futbolas",  "sportas_source":"1",    "rss":"https://fktransinvest.lt/feed/"},
     {"name":"FA Šiauliai",       "sport":"futbolas",  "sportas_source":"1",    "rss":"https://siauliufa.lt/feed/", "og_image_fallback": True, "image_selector": ".elementor-post__thumbnail img"},
-    {"name":"FK Žalgiris",       "sport":"futbolas",  "sportas_source":"302",  "rss":"https://fkzalgiris.lt/feed/", "og_image_fallback": True, "image_selector": ".little-thumb-single"},
+    # 2026-12 nauja tema: herojinė nuotrauka .fkzp-hero__media, o og:image dažnai
+    # rodo tik klubo logotipą – jis ignoruojamas (img_ignore)
+    {"name":"FK Žalgiris",       "sport":"futbolas",  "sportas_source":"302",  "rss":"https://fkzalgiris.lt/feed/", "og_image_fallback": True,
+     "image_selector": ".fkzp-hero__media img", "img_ignore": "social-horiz_Zalgiris_logo"},
     {"name":"LFF",               "sport":"futbolas",  "sportas_source":"13",   "rss":"https://www.lff.lt/feed/", "og_image_fallback": True},
     {"name":"BC Kibirkštis",     "sport":"krepšinis", "sportas_source":"54",   "rss":"https://bckibirkstis.lt/feed/", "og_image_fallback": True, "text_selector":".entry-summary"},
     {"name":"BC Neptūnas",       "sport":"krepšinis", "sportas_source":"131",  "rss":"https://bcneptunas.lt/feed/", "og_image_fallback": True, "image_selector": ".single-hero-img"},
@@ -152,9 +155,12 @@ def is_spam(title):
 def fix_img(site, image):
     """Per-saito nuotraukos URL korekcijos, taikomos ABIEJUOSE scraperiuose:
     img_replace = [kas, kuo] (paprastas replace), img_replace_re = [regex, kuo].
-    LKL atvejis: sąrašo 160x208 thumb'ai → 1214x726 originalai."""
+    LKL atvejis: sąrašo 160x208 thumb'ai → 1214x726 originalai.
+    img_ignore = URL dalis: toks paveikslas (pvz. klubo logotipas) laikomas nebuvusiu."""
     if not image:
         return image
+    if site.get("img_ignore") and site["img_ignore"] in image:
+        return None
     rep = site.get("img_replace")
     if rep:
         image = image.replace(rep[0], rep[1])

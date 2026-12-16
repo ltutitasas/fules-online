@@ -209,6 +209,8 @@ nuotraukos imami iš KV (`html:{id}`, `img:{md5}`), nes Vercel ltok.lt nepasieki
 - `image_selector` – CSS selektorius herojiniam paveikslui. **PIRMENYBĖ prieš og:image!**
   Saitams su image_selector paveikslas VISADA imamas iš selektoriaus (RSS kūno
   pirma <img> nepatikima – ilguose straipsniuose paima vidinę nuotrauką)
+- `img_ignore` – URL dalis paveikslo, kuris niekada nėra straipsnio nuotrauka (FK Žalgiris:
+  og:image dažnai = klubo logotipas). `fix_img` tokį paverčia None, įrašyti KV išsitaiso patys
 - `wp_featured_api: True` – nuotrauka per WP REST (`/wp-json/wp/v2/posts?slug=X&_embed`)
   vietoj HTML scrape. Lėtiems WP saitams (fksuduva.lt HTML ~3-4s netelpa į rss 2s
   timeout, REST ~1.5s); grąžina originalaus dydžio featured nuotrauką
