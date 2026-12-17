@@ -18,7 +18,7 @@ SITES = [
      # 2026-12 nauja svetainė be RSS; straipsnio tekstas .prose
      "url":"https://www.fcdziugas.lt/naujienos",
      "selectors":{"articles":"a.nf, a.nc", "title":"b", "link":"self", "image":"img", "date":"time"},
-     "img_ignore":"/img/dziugas.png", "base_url":"https://www.fcdziugas.lt"},
+     "img_ignore":["/img/dziugas.png"], "base_url":"https://www.fcdziugas.lt"},
     {"name":"FC Hegelmann",      "sport":"futbolas",  "sportas_source":"1",    "rss":"https://fchegelmann.com/feed/", "og_image_fallback": True},
     {"name":"FK Panevėžys",      "sport":"futbolas",  "sportas_source":"1029", "rss":"https://fk-panevezys.lt/feed/", "og_image_fallback": True},
     # wp_featured_api: fksuduva.lt HTML atsako per 3-4s (netelpa į rss 2s img
@@ -29,8 +29,10 @@ SITES = [
     # 2026-12 nauja tema: herojinė nuotrauka .fkzp-hero__media, o og:image dažnai
     # rodo tik klubo logotipą – jis ignoruojamas (img_ignore)
     {"name":"FK Žalgiris",       "sport":"futbolas",  "sportas_source":"302",  "rss":"https://fkzalgiris.lt/feed/", "og_image_fallback": True,
-     "image_selector": ".fkzp-hero__media img", "img_ignore": "social-horiz_Zalgiris_logo"},
-    {"name":"LFF",               "sport":"futbolas",  "sportas_source":"13",   "rss":"https://www.lff.lt/feed/", "og_image_fallback": True},
+     "image_selector": ".fkzp-hero__media img", "img_ignore": ["social-horiz_Zalgiris_logo"]},
+    {"name":"LFF",               "sport":"futbolas",  "sportas_source":"13",   "rss":"https://www.lff.lt/feed/", "og_image_fallback": True,
+     # RSS kūne būna tik partnerių logotipai/lentelės – herojinė nuotrauka yra og:image
+     "prefer_og": True, "img_ignore": ["SMSM_logo", "/2122.png"]},
     {"name":"BC Kibirkštis",     "sport":"krepšinis", "sportas_source":"54",   "rss":"https://bckibirkstis.lt/feed/", "og_image_fallback": True, "text_selector":".entry-summary"},
     {"name":"BC Neptūnas",       "sport":"krepšinis", "sportas_source":"131",  "rss":"https://bcneptunas.lt/feed/", "og_image_fallback": True, "image_selector": ".single-hero-img"},
     # 2026-08 nauja tema (lietkabelis-2026) neteko og:image – nuotrauka imama
@@ -210,10 +212,10 @@ def fix_img(site, image):
     """Per-saito nuotraukos URL korekcijos, taikomos ABIEJUOSE scraperiuose:
     img_replace = [kas, kuo] (paprastas replace), img_replace_re = [regex, kuo].
     LKL atvejis: sąrašo 160x208 thumb'ai → 1214x726 originalai.
-    img_ignore = URL dalis: toks paveikslas (pvz. klubo logotipas) laikomas nebuvusiu."""
+    img_ignore = URL dalių sąrašas: toks paveikslas (pvz. klubo logotipas) laikomas nebuvusiu."""
     if not image:
         return image
-    if site.get("img_ignore") and site["img_ignore"] in image:
+    if any(x in image for x in site.get("img_ignore", ())):
         return None
     rep = site.get("img_replace")
     if rep:

@@ -963,7 +963,8 @@ def run_scraper(mode="all", http_fetch=None, extra_writes=None, rss_fetch=None):
         except: pass
         return art["id"], None
     # Saitams su image_selector – visada naudojame selektorių (ne RSS kūno atsitiktinį paveikslą)
-    _IMG_SEL_SITES = {s["name"] for s in _SITES if s.get("og_image_fallback") and s.get("image_selector")}
+    _IMG_SEL_SITES = {s["name"] for s in _SITES if s.get("og_image_fallback")
+                      and (s.get("image_selector") or s.get("prefer_og"))}
     # Jau išspręstus paveikslus imame iš KV (kitaip kiekvieną runą iš naujo
     # siųstumės dešimtis straipsnių puslapių – netelpa į Vercel 10s)
     _site_cfg_by_name = {s["name"]: s for s in _SITES}
@@ -974,7 +975,9 @@ def run_scraper(mode="all", http_fetch=None, extra_writes=None, rss_fetch=None):
     # net ir senesniems nei 6h; po to logotipas iš KV dingsta ir galioja įprasta taisyklė
     _bad_img_ids = {a["id"] for a in existing if a.get("image") and not _img_ok(a)}
     for a in all_arts:
-        if a["id"] in _existing_img and (not a.get("image") or a["site"] in _IMG_SEL_SITES):
+        # og fallback saitams jau parinkta nuotrauka lieka: redakcijai vėliau įdėjus
+        # paveikslą į tekstą (LFF – ministerijos logotipas) RSS kūnas jos neperrašo
+        if a["id"] in _existing_img and (not a.get("image") or a["site"] in _OG_FALLBACK_SITES):
             a["image"] = _existing_img[a["id"]]
     # Tik straipsniai, kurie realiai yra KV sąraše ARBA nauji – feed'uose būna
     # senų įrašų, kuriuos merged[:300] vis tiek nukerta: jų nuotraukų sprendimas

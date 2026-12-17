@@ -213,6 +213,8 @@ Naujam via_proxy saitui domeną įrašyti ir serveryje: `/etc/tinyproxy/filter` 
 - `image_selector` – CSS selektorius herojiniam paveikslui. **PIRMENYBĖ prieš og:image!**
   Saitams su image_selector paveikslas VISADA imamas iš selektoriaus (RSS kūno
   pirma <img> nepatikima – ilguose straipsniuose paima vidinę nuotrauką)
+- `prefer_og: True` – og:image pirmiau už RSS kūno paveikslą (LFF). Be to, visiems
+  `og_image_fallback` saitams kartą parinkta nuotrauka vėliau nebekeičiama
 - `img_ignore` – URL dalis paveikslo, kuris niekada nėra straipsnio nuotrauka (FK Žalgiris:
   og:image dažnai = klubo logotipas). `fix_img` tokį paverčia None, įrašyti KV išsitaiso patys
 - `wp_featured_api: True` – nuotrauka per WP REST (`/wp-json/wp/v2/posts?slug=X&_embed`)
