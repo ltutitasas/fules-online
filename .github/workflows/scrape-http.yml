@@ -47,4 +47,6 @@ jobs:
           CYCLES:               ${{ github.event.inputs.cycles || '2' }}
           CYCLE_INTERVAL:       '60'
           PUBLIC_URL:           ${{ vars.PUBLIC_URL }}
+          # VPS proxy (ltok.lt, lkl.lt – blokuoja GitHub IP); ta pati reikšmė kaip Vercel env
+          SPORTAS_PROXY:        ${{ secrets.SPORTAS_PROXY }}
         run: python scraper/run_all.py

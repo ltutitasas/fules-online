@@ -14,7 +14,11 @@ Saito dict raktai:
 SITES = [
     # ── RSS saitai (scrape'ina Vercel /api/cron-rss) ────────────────
     {"name":"FK Banga",          "sport":"futbolas",  "sportas_source":"276",  "rss":"https://www.fkbanga.lt/feed/", "og_image_fallback": True, "image_selector": ".single-feat img"},
-    {"name":"FC Džiugas",        "sport":"futbolas",  "sportas_source":"1",    "rss":"https://www.fcdziugas.lt/feed/"},
+    {"name":"FC Džiugas",        "sport":"futbolas",  "sportas_source":"1",    "method":"http",
+     # 2026-12 nauja svetainė be RSS; straipsnio tekstas .prose
+     "url":"https://www.fcdziugas.lt/naujienos",
+     "selectors":{"articles":"a.nf, a.nc", "title":"b", "link":"self", "image":"img", "date":"time"},
+     "img_ignore":"/img/dziugas.png", "base_url":"https://www.fcdziugas.lt"},
     {"name":"FC Hegelmann",      "sport":"futbolas",  "sportas_source":"1",    "rss":"https://fchegelmann.com/feed/", "og_image_fallback": True},
     {"name":"FK Panevėžys",      "sport":"futbolas",  "sportas_source":"1029", "rss":"https://fk-panevezys.lt/feed/", "og_image_fallback": True},
     # wp_featured_api: fksuduva.lt HTML atsako per 3-4s (netelpa į rss 2s img
@@ -75,18 +79,20 @@ SITES = [
                   "link":"div.font-semibold a",
                   "image":"figure img"},
      "base_url":"https://zalgiris.lt"},
-    # also_vercel: lkl.lt periodiškai blokuoja GitHub Actions IP (Cloudflare),
-    # todėl LKL scrape'ina IR Vercel /api/cron-rss (Vercel IP atsako normaliai)
+    # via_proxy: lkl.lt nuo 2026-12-08 blokuoja ir GitHub Actions, ir Vercel IP –
+    # einam per mūsų VPS. also_vercel – atsarginis kelias per /api/cron-rss.
+    # article_date_re: sąraše datų nėra, tad naujam straipsniui data imama iš jo puslapio
     {"name":"LKL", "sport":"krepšinis", "sportas_source":"30", "method":"http", "also_vercel": True,
+     "via_proxy": True, "article_date_re": r">\s*(20\d\d-\d\d-\d\d)\s*</div>",
      "url":"https://lkl.lt/straipsniai",
      "link_pattern_re": r"/straipsniai/\d+/",
      # Sąraše dalis thumb'ų maži (160x208) – keičiam į 1214x726 (og:image dydis,
      # serveris generuoja visoms nuotraukoms; patikrinta HEAD=200)
      "img_replace_re": [r"/media/articles/\d+x\d+/", "/media/articles/1214x726/"],
      "base_url":"https://lkl.lt"},
-    {"name":"KK Nevėžis", "sport":"krepšinis", "sportas_source":"195", "method":"http",
-     "url":"https://www.kknevezis.lt/naujienos",
-     "link_pattern":"/naujienos/", "base_url":"https://www.kknevezis.lt"},
+    {"name":"KK Nevėžis", "sport":"krepšinis", "sportas_source":"195",
+     # 2026-12 nauja svetainė su RSS (HTML sąraše pavadinimas sulipdavo su data)
+     "rss":"https://kknevezis.lt/feed/", "og_image_fallback": True, "base_url":"https://kknevezis.lt"},
     {"name":"BC Jonava", "sport":"krepšinis", "sportas_source":"1043", "method":"http",
      "url":"https://bcjonavahipocredit.lt/naujienos/",
      "selectors":{"articles":"div.news-list-post","title":"h4 a","link":"h4 a","image":"img"},
@@ -106,13 +112,12 @@ SITES = [
      # imamas iš URL ir „.php" jame sportas.lt įkėlimui netinka
      "img_replace_re": [r"_\d+(\.php)?$", "_1"],
      "text_selector":".short_text"},
-    # LTOK – Cloudflare 403 "Just a moment..." blokuoja Vercel ir GitHub Actions IP
-    # (patikrinta 2026-07-22: visi keliai, įskaitant sitemap ir _payload.json).
-    # method:"local" – scrape'ina TIK lokalus Mac scraperis scraper/run_ltok_local.py
-    # (namų IP Cloudflare praleidžia). Įrašas čia reikalingas _allowed_hosts,
-    # kategorijoms ir sportas_source publikavimui.
-    {"name":"LTOK", "sport":"kitas sportas", "sportas_source":"33", "method":"local",
-     "url":"https://ltok.lt/naujienos", "base_url":"https://ltok.lt"},
+    # LTOK – Cloudflare blokuoja Vercel/GitHub IP, todėl per mūsų VPS (via_proxy).
+    # Sąrašas – Nuxt _payload.json (parser "ltok"): pavadinimas, data, nuotrauka.
+    # Straipsnio tekstas – paprastame HTML ([class*="prose"]).
+    {"name":"LTOK", "sport":"kitas sportas", "sportas_source":"33", "method":"http",
+     "also_vercel": True, "via_proxy": True, "parser":"ltok",
+     "url":"https://ltok.lt/naujienos/_payload.json", "base_url":"https://ltok.lt"},
 ]
 
 RSS_SITES  = [s for s in SITES if "rss" in s]
@@ -151,6 +156,55 @@ def is_spam(title):
     words = set(_re_sp.findall(r"[a-z]+", low))
     return len(words & _FOREIGN_STOP) >= 2   # ≥2 svetimos kalbos tarnybiniai žodžiai
 
+
+# ── Saitai per VPS proxy (via_proxy) ────────────────────────────────
+# Tas pats proxy kaip sportas.lt (env SPORTAS_PROXY). Leidžiami domenai surašyti
+# serveryje /etc/tinyproxy/filter – pridedant naują via_proxy saitą, papildyti ir ten.
+import os as _os
+from urllib.parse import urlparse as _urlparse
+SITE_PROXY = _os.environ.get("SPORTAS_PROXY", "").strip()
+
+def _bare_host(u):
+    h = (_urlparse(u).hostname or "").lower()
+    return h[4:] if h.startswith("www.") else h
+
+_PROXY_HOSTS = {_bare_host(s["base_url"]) for s in SITES if s.get("via_proxy")}
+
+def proxies_for(url):
+    """requests proxies= reikšmė: proxy tik via_proxy saitų domenams, kitiems None."""
+    if SITE_PROXY and _bare_host(url) in _PROXY_HOSTS:
+        return {"http": SITE_PROXY, "https": SITE_PROXY}
+    return None
+
+def lt_iso(local):
+    """Lietuvos laikas be zonos ("2026-12-14T18:19") → ISO UTC. Kitokį palieka."""
+    from datetime import datetime, timezone
+    try:
+        d = datetime.fromisoformat(local)
+        if d.tzinfo is None:
+            from zoneinfo import ZoneInfo
+            d = d.replace(tzinfo=ZoneInfo("Europe/Vilnius"))
+        return d.astimezone(timezone.utc).isoformat()
+    except Exception:
+        return local or ""
+
+def parse_ltok(site, text):
+    """ltok.lt naujienų sąrašas iš Nuxt payload'o („devalue": objektų reikšmės –
+    indeksai į bendrą masyvą). Grąžina [(title, url, date, image)]."""
+    import json
+    data = json.loads(text)
+    out, seen = [], set()
+    for v in data:
+        if not (isinstance(v, dict) and {"title", "slug", "date_created", "image"} <= set(v)):
+            continue
+        title, slug, date, img = (data[v[k]] for k in ("title", "slug", "date_created", "image"))
+        if not title or not slug or slug in seen:
+            continue   # pirmas straipsnis payload'e kartojasi
+        seen.add(slug)
+        img_id = data[img["id"]] if isinstance(img, dict) and "id" in img else ""
+        out.append((str(title).strip(), f"{site['base_url']}/naujienos/{slug}", lt_iso(date),
+                    f"{site['base_url']}/api/assets/{img_id}" if img_id else None))
+    return out
 
 def fix_img(site, image):
     """Per-saito nuotraukos URL korekcijos, taikomos ABIEJUOSE scraperiuose:

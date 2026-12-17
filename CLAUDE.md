@@ -28,13 +28,12 @@ notificationus ir leidžia vienu paspaudimu publikuoti straipsnius į sportas.lt
 | `api/index.py` | Flask app, RSS+HTTP scraperiai, frontend HTML/JS, Service Worker, sportas.lt publikavimas. Vienas didelis failas. |
 | `scraper/run_all.py` | **Pagrindinis scraperis** (GitHub Actions): RSS + HTTP saitai VIENU KV ciklu, 2 ciklai per runą kas 60 s |
 | `scraper/run_http.py` | HTTP parsiuntimo biblioteka (`fetch_http`, Top Lyga `fetch_text_sig`) – ją naudoja run_all.py. `main()` tik rankiniam atsarginiam paleidimui |
-| `scraper/run_ltok_local.py` | LTOK scraperis, leidžiamas iš namų Mac'o (Cloudflare blokuoja Vercel/Actions IP) |
-| `scraper/setup-ltok.sh` + `lt.fules.ltok.plist.example` | LTOK launchd agento diegimas vienu paleidimu |
 | `.github/workflows/scrape-http.yml` | Scraperio workflow (workflow_dispatch, `cycles` input). ⚠️ Failo vardo NEKEISTI – jį kviečia cron-job.org Job 2 |
 
 ⚠️ 2026-08-05 ištrinti seni dublikatai – **negrąžinti**: `scraper/run.py` +
 `.github/workflows/scrape.yml` (turėjo SAVO pasenusią saitų kopiją) ir
-`scraper/ltok.py` + `.github/workflows/ltok.yml` (LTOK per Actions = Cloudflare
+`scraper/ltok.py` + `.github/workflows/ltok.yml`; 2026-12-17 ištrintas ir Mac'o LTOK
+scraperis (`run_ltok_local.py`, launchd) – LTOK eina per VPS bendrame cikle (LTOK per Actions = Cloudflare
 403; tas workflow dar sukosi 12–17 k./parą ir KAS RUNĄ besąlygiškai perrašinėjo
 `articles` raktą – tiesiai prieš KV dietą). Taip pat ištrintas `public/index.html`
 (žr. spąstą #15).
@@ -69,7 +68,9 @@ ir `seen_ids` lieka (jokio Telegram spam'o).
 
 ## Atsarginė kopija / rollback
 
-**Naujausia stabili versija – prieš RSS perkėlimą į GitHub Actions (2026-10-31):**
+**Prieš LTOK/LKL perkėlimą į VPS**: tag `stabili-2026-12-17` (senas Mac'o LTOK scraperis – ten).
+
+**Stabili versija prieš RSS perkėlimą į GitHub Actions (2026-10-31):**
 - **Git tag**: `stabili-2026-10-31` · **šaka**: `backup-2026-10-31` (commit `05ae220`)
 - Grįžus atgal reikia ir **cron-job.org Job 1 grąžinti į kas 2 min** (senoje versijoje
   RSS renka tik Vercel), o Vercel CPU limitas vėl bus pasiektas per ~mėnesį.
@@ -182,24 +183,27 @@ Dabar 30 d. + merged sort pagal datą sprendžia šią problemą.
 ## Saitų konfigūracija (`api/_sites_config.py`)
 
 ### RSS saitai (GitHub Actions run_all.py ~kas minutę; atsarginis – Vercel kas 10 min)
-⚽ FK Banga, FC Džiugas, FC Hegelmann, FK Panevėžys, FK Sūduva, FK TransINVEST,
+⚽ FK Banga, FC Hegelmann, FK Panevėžys, FK Sūduva, FK TransINVEST,
 FA Šiauliai, FK Žalgiris, LFF
 🏀 BC Kibirkštis, BC Neptūnas, BC Lietkabelis, BC Šiauliai, Utenos Juventus,
-Lietuva Basketball, BC Rytas
+Lietuva Basketball, BC Rytas, KK Nevėžis (nuo 2026-12 nauja svetainė su RSS)
 🏅 Lengvoji atletika (lengvoji.lt), LTU Aquatics (ltuaquatics.com)
 
 ### HTTP saitai (GitHub Actions run_all.py ~kas minutę)
-⚽ Top Lyga (toplyga.lt), Žalgiris futbolas (zalgiris.lt)
-🏅 **LTOK (ltok.lt)** – Cloudflare 403 Vercel/GH Actions IP. Lokalus scraperis:
-   `scraper/run_ltok_local.py` (Mac launchd kas 10 min, šablonas lt.fules.ltok.plist.example).
-   Nuxt payload JSON → ProseMirror tekstas + UUID nuotrauka → KV (html:{id}, img:{md5})
-   → publikavimas iš KV (Vercel ltok.lt negali pasiekti)
-🏀 LKL (lkl.lt), Žalgiris (zalgiris.lt), KK Nevėžis, BC Jonava
+⚽ Top Lyga (toplyga.lt), Žalgiris futbolas (zalgiris.lt), FC Džiugas (nuo 2026-12 be RSS)
+🏅 **LTOK (ltok.lt)** – per VPS proxy; sąrašas iš Nuxt `_payload.json` (`parser:"ltok"`)
+🏀 LKL (lkl.lt, per VPS proxy), Žalgiris (zalgiris.lt), BC Jonava
 🏒 Hockey Lietuva (hockey.lt)
 
-✅ **LTOK veikia per lokalų scraperį** (`method:"local"`) – Cloudflare JS challenge
-blokuoja Vercel ir GitHub Actions IP, bet ne namų IP. Publikavimui tekstas ir
-nuotraukos imami iš KV (`html:{id}`, `img:{md5}`), nes Vercel ltok.lt nepasiekia.
+### Saitai per VPS proxy (`via_proxy: True`) – LTOK, LKL
+ltok.lt ir (nuo 2026-12-08) lkl.lt Cloudflare neįleidžia nei Vercel, nei GitHub Actions
+IP, o mūsų VPS (Lietuva) praleidžia be jokios patikros. `proxies_for(url)` faile
+`_sites_config.py` proxy įjungia TIK šių saitų domenams: sąrašui, straipsnio tekstui
+ir nuotraukai (`_site_get` faile index.py). Reikia `SPORTAS_PROXY` **ir Vercel env, ir
+GitHub secret** – be GitHub secret'o abu saitus renka tik atsarginis Vercel runas
+(`also_vercel`, kas 10 min).
+Naujam via_proxy saitui domeną įrašyti ir serveryje: `/etc/tinyproxy/filter` →
+`systemctl restart tinyproxy`.
 
 ### Site dict raktai
 - `rss` – RSS feed URL (WordPress `/feed/`)
@@ -216,6 +220,10 @@ nuotraukos imami iš KV (`html:{id}`, `img:{md5}`), nes Vercel ltok.lt nepasieki
   timeout, REST ~1.5s); grąžina originalaus dydžio featured nuotrauką
 - `text_selector` – CSS selektorius tekstui (pvz. BC Kibirkštis `.entry-summary`
   kad nedubliuotų title/autoriaus)
+- `via_proxy: True` – visos saito užklausos per VPS (žr. aukščiau)
+- `article_date_re` – data iš straipsnio puslapio NAUJIEMS straipsniams, kai sąraše jos
+  nėra (LKL): po prastovos seni straipsniai neapsimeta šiandienos naujienomis
+- `selectors.link: "self"` – pats konteineris yra `<a>`; `selectors.date` – `<time datetime>`
 - `also_vercel: True` – HTTP saitą scrape'ina IR Vercel /api/cron-rss (LKL atvejis –
   lkl.lt blokuoja GitHub Actions IP)
 - `renotify_on_rename: True` – pervadintas straipsnis (tas pats URL, naujas title)
@@ -240,7 +248,7 @@ rodo „Just a moment..." patikrą (403) → publikavimas krisdavo „Netikėtas
 (HTTP 403)". Lietuviško IP neblokuoja. Todėl **visa sportas.lt sesija eina per mūsų
 VPS proxy**: Cherry Servers Cloud VPS (Šiauliai, `88.216.90.235`, Ubuntu 26.04,
 3,63 €/mėn), **tinyproxy** portas 47128, BasicAuth, `FilterDefaultDeny` – leidžia
-TIK `(www.)sportas.lt` (ne atviras proxy). Vercel env `SPORTAS_PROXY=http://user:pass@88.216.90.235:47128`;
+TIK sportas.lt, ltok.lt ir lkl.lt (ne atviras proxy). Vercel env `SPORTAS_PROXY=http://user:pass@88.216.90.235:47128`;
 `_session()` jį deda į `sess.proxies` – KV, Telegram ir saitai eina tiesiogiai.
 - SSH: `ssh -i ~/.ssh/fules_vps root@88.216.90.235` (raktas tik vartotojo Mac'e).
 - Konfigas `/etc/tinyproxy/tinyproxy.conf`, domenų sąrašas `/etc/tinyproxy/filter`;
@@ -348,9 +356,7 @@ Frontend (HTML/JS) yra `_INDEX_HTML` stringe, Service Worker – `_SW_JS` string
    (kitas ciklas tą patį padaro). Žemo lygio retry SĄMONINGAI nėra – pakartotas
    `SADD notified_ids` grąžintų 0 ir Telegram pranešimas būtų prarastas.
 4. **GitHub Actions schedule nepatikimas** – naudoti tik workflow_dispatch per API.
-5. **LTOK = Cloudflare 403 iš debesies** (patikrinta 2026-07-22: 403 ir sąrašui, ir
-   sitemap, ir `_payload.json`). Nebandyti grąžinti į Vercel/Actions – veikia tik
-   lokalus `run_ltok_local.py` iš namų IP.
+5. **LTOK/LKL = Cloudflare 403 iš debesies** – tik per VPS proxy (`via_proxy`).
 6. **`merged.sort()` būtinas** po merge – kitaip seni straipsniai atsiduria viršuje.
 7. **image_selector > og:image** – og:image kartais rodo ne herojinę nuotrauką (FK Žalgiris atvejis).
    Bet selektorius gali rodyti mažą variantą: hockey.lt `.news_item_img img` = `_2.php`
@@ -441,7 +447,7 @@ Frontend (HTML/JS) yra `_INDEX_HTML` stringe, Service Worker – `_SW_JS` string
 | `KV_REST_API_URL`, `KV_REST_API_TOKEN` | Vercel env + GitHub secrets |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Vercel env + GitHub secrets |
 | `APP_TOKEN` | Vercel env – publikavimo endpointų apsauga (nenustatytas = atvira) |
-| `SPORTAS_PROXY` | Vercel env – sportas.lt užklausos per VPS proxy (žr. sportas.lt integracija) |
+| `SPORTAS_PROXY` | Vercel env + GitHub secret – sportas.lt, ltok.lt, lkl.lt per VPS proxy |
 | GitHub PAT (`ghp_...`) | cron-job.org Job 2 header |
 | `CYCLES` | GitHub Actions workflow input – scrape ciklų sk. viename rune (default 1) |
 

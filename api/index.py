@@ -13,7 +13,8 @@ try:
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from _sites_config import (SITES as _SITES, slim_art as _slim_art,
                                norm_url as _norm_url, fix_img as _fix_img,
-                               is_spam as _is_spam)
+                               is_spam as _is_spam, proxies_for as _proxies_for,
+                               parse_ltok, lt_iso as _lt_iso)
 except Exception as _e:
     _IMPORT_ERR = f"{type(_e).__name__}: {_e}"
     _SITES = []
@@ -27,6 +28,12 @@ except Exception as _e:
         return image
     def _is_spam(title):
         return False
+    def _proxies_for(url):
+        return None
+    def parse_ltok(site, text):
+        return []
+    def _lt_iso(local):
+        return local or ""
 
 # lxml ~5-10x greitesnis; fallback į html.parser jei Vercel lxml neturi
 try:
@@ -365,7 +372,7 @@ def _do_post(article, photo_path="", photo_title="", photo_tags=""):
     # "Skaityti toliau") duoda kelių sakinių ištrauką – publikuoti reikia pilną tekstą.
     if _plain_len(html_body) < 600 and article.get("url"):
         try:
-            r = _req.get(article["url"], headers={"User-Agent": _UA}, timeout=8)
+            r = _site_get(article["url"], headers={"User-Agent": _UA}, timeout=8)
             from bs4 import BeautifulSoup as _BSt
             soup = _BSt(r.text, _PARSER)
             # Turinio konteinerį renkame PRIEŠ decompose – kitaip iframe'ai (su
@@ -414,7 +421,7 @@ def _do_post(article, photo_path="", photo_title="", photo_tags=""):
     # į Vercel 10s; nepavykus tiesiog publikuojame be markerio.
     if not _yt_vids and not _yt_page_done and article.get("url"):
         try:
-            _yt_vids = _yt_ids(_req.get(article["url"],
+            _yt_vids = _yt_ids(_site_get(article["url"],
                                         headers={"User-Agent": _UA}, timeout=5).text)
         except Exception:
             pass
@@ -593,6 +600,11 @@ _SITE_CATS_OVERRIDE = {
     "LTU Aquatics":       [15, 16],   # Vandens sportas + Plaukimas
 }
 
+def _site_get(url, **kw):
+    """Saitų puslapiai/nuotraukos: via_proxy saitams (ltok.lt, lkl.lt) – per VPS,
+    nes jų Cloudflare neįleidžia Vercel/GitHub IP; kitiems – tiesiogiai."""
+    return _req.get(url, proxies=_proxies_for(url), **kw)
+
 def _art_id(url, title):
     return hashlib.md5(f"{url}{title}".encode()).hexdigest()
 
@@ -710,8 +722,13 @@ def _fetch_http(site):
         "Accept-Encoding": "gzip, deflate",  # br (brotli) pašalintas – requests nemoka atpakuoti
     }
     try:
-        r = _req.get(site["url"], headers=_HTTP_HEADERS, timeout=8)
+        r = _site_get(site["url"], headers=_HTTP_HEADERS, timeout=8)
         if r.status_code != 200: return []
+        if site.get("parser") == "ltok":
+            return [{"site": site["name"], "sport": site.get("sport", ""),
+                     "title": t, "url": u, "date": d, "image": im,
+                     "text": "", "source": "HTTP", "id": _art_id(u, t)}
+                    for t, u, d, im in parse_ltok(site, r.text)[:_MAX]]
         soup = _BS4(r.text, _PARSER)
         base = site.get("base_url","")
         arts = []
@@ -929,7 +946,7 @@ def run_scraper(mode="all", http_fetch=None, extra_writes=None, rss_fetch=None):
             # HTML fallback beprasmis – puslapis lėtesnis už rss timeout
             return art["id"], None
         try:
-            r = _req.get(art["url"], headers={"User-Agent": _UA},
+            r = _site_get(art["url"], headers={"User-Agent": _UA},
                          timeout=6 if _IN_ACTIONS else (2 if mode=="rss" else 4))
             html = r.text
             sel = _SITE_IMG_SEL.get(art["site"], "")
@@ -1007,9 +1024,28 @@ def run_scraper(mode="all", http_fetch=None, extra_writes=None, rss_fetch=None):
         if _c and a.get("image"):
             a["image"] = _fix_img(_c, a["image"])
 
-    # Datos: naujoms be datos – fiksuojame dabar; senoms – atkuriame iš cache
+    # Datos: naujoms be datos – fiksuojame dabar; senoms – atkuriame iš cache.
+    # article_date_re saitams (LKL) data tikslinama straipsnio puslapyje: po
+    # blokavimo/prastovos susikaupę seni straipsniai neapsimeta šiandienos
+    # naujienomis (Telegram). Puslapyje tik diena, tad šiandienai lieka „dabar".
     now_iso = datetime.now(timezone.utc).isoformat()
-    dates_changed = False
+    def _page_date(art):
+        try:
+            m = _re.search(_site_cfg_by_name[art["site"]]["article_date_re"],
+                           _site_get(art["url"], headers={"User-Agent": _UA}, timeout=4).text)
+            d = _lt_iso(m.group(1) + "T23:59:00") if m else ""
+            return d if d and d < now_iso else ""
+        except Exception:
+            return ""
+    _need_date = [a for a in all_arts if a["id"] in new_ids and not a.get("date")
+                  and a["id"] not in dates_cache
+                  and (_site_cfg_by_name.get(a["site"]) or {}).get("article_date_re")]
+    if _need_date:
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            for a, d in zip(_need_date, ex.map(_page_date, _need_date)):
+                if d:
+                    a["date"] = dates_cache[a["id"]] = d
+    dates_changed = any(a.get("date") for a in _need_date)
     first_seen_changed = False
     for art in all_arts:
         aid = art["id"]
@@ -1062,8 +1098,14 @@ def run_scraper(mode="all", http_fetch=None, extra_writes=None, rss_fetch=None):
     # PAKEIČIA seną įrašą, o ne sukuria dublikatą
     _fetched_ids  = {x["id"] for x in sorted_arts}
     _fetched_urls = {_norm_url(x["url"]) for x in sorted_arts if x.get("url")}
+    # ...ir pagal (saitas, pavadinimas): svetainei pakeitus nuorodas (fcdziugas.lt)
+    # lieka ką tik parsiųstas įrašas su galiojančiu URL ir nuotrauka, ne senasis
+    def _st_key(a):
+        return (a.get("site", ""), " ".join((a.get("title", "") or "").split()).casefold())
+    _fetched_st = {_st_key(x) for x in sorted_arts}
     merged = sorted_arts + [a for a in existing
                             if a["id"] not in _fetched_ids
+                            and _st_key(a) not in _fetched_st
                             and _norm_url(a.get("url", "")) not in _fetched_urls]
     # Persortavimas po merge. Lygiai vienodos datos (pvz. HTTP saitų straipsniai,
     # kuriems data priskiriama pirmo pamatymo metu) anksčiau likdavo gijų
@@ -1079,7 +1121,7 @@ def run_scraper(mode="all", http_fetch=None, extra_writes=None, rss_fetch=None):
     # pirmas lieka ką tik parsiųstas įrašas su dabartiniu URL.
     _seen_st, _dedup = set(), []
     for a in merged:
-        _k = (a.get("site", ""), " ".join((a.get("title", "") or "").split()).casefold())
+        _k = _st_key(a)
         if _k in _seen_st:
             continue
         _seen_st.add(_k)
@@ -1902,17 +1944,8 @@ def article_text():
     if host.startswith("www."): host = host[4:]
     if host not in _allowed_hosts():
         return jsonify({"text": "", "error": "Domenas neleidžiamas"}), 403
-    # ltok.lt Vercel'iui neatsako (Cloudflare) – tekstas iš KV html:{id},
-    # kurį įrašo lokalus scraperis run_ltok_local.py
-    if host == "ltok.lt":
-        arts = _kv_get("articles") or []
-        aid = next((a.get("id", "") for a in arts if a.get("url") == url), "")
-        html = _kv_get(f"html:{aid}") if aid else None
-        if html:
-            return jsonify({"text": _html_to_text(html)[:30000], "up_status": "kv"})
-        return jsonify({"text": "", "error": "LTOK tekstas dar neįrašytas (laukite lokalaus scraperio runo)"})
     try:
-        r = _req.get(url, headers={"User-Agent": _UA}, timeout=8)
+        r = _site_get(url, headers={"User-Agent": _UA}, timeout=8)
         soup = _BS4(r.text, _PARSER)
         for tag in soup(["script","style","nav","footer","header","aside",
                          "iframe","noscript","form","button"]):
@@ -2117,24 +2150,13 @@ def upload_photo():
                 pass
 
         # 1. Parsisiunčiame nuotrauką iš originalaus šaltinio.
-        # ltok.lt Vercel'iui atsako Cloudflare 403, todėl lokalus scraperis
-        # (run_ltok_local.py) baitus padeda į KV img:{md5(url)} – imam iš ten.
-        img_bytes, ct = None, None
-        if "ltok.lt" in image_url:
-            _ik = "img:" + hashlib.md5(image_url.encode()).hexdigest()
-            cached_img = _kv_get(_ik)
-            if cached_img and cached_img.get("b64"):
-                import base64 as _b64
-                img_bytes = _b64.b64decode(cached_img["b64"])
-                ct = cached_img.get("ct", "image/jpeg")
-        if img_bytes is None:
-            img_r = _req.get(image_url, headers={"User-Agent": _UA,
-                             "Referer": image_url.split("/")[0] + "//" + image_url.split("/")[2]},
-                             timeout=15, allow_redirects=True)
-            if img_r.status_code != 200:
-                return jsonify({"ok": False, "error": f"Nepavyko parsisiųsti: HTTP {img_r.status_code}"}), 400
-            img_bytes = img_r.content
-            ct = img_r.headers.get("Content-Type", "image/jpeg").split(";")[0].strip()
+        img_r = _site_get(image_url, headers={"User-Agent": _UA,
+                         "Referer": image_url.split("/")[0] + "//" + image_url.split("/")[2]},
+                         timeout=15, allow_redirects=True)
+        if img_r.status_code != 200:
+            return jsonify({"ok": False, "error": f"Nepavyko parsisiųsti: HTTP {img_r.status_code}"}), 400
+        img_bytes = img_r.content
+        ct = img_r.headers.get("Content-Type", "image/jpeg").split(";")[0].strip()
         # sportas.lt galerija priima tik jpg/png/gif – WEBP konvertuojam į JPEG.
         # lietuva.basketball nuotraukas laiko TIK .webp formatu (jpg varianto
         # serveryje nėra), tad be konvertavimo tokių straipsnių publikuoti nepavyksta.
@@ -2356,7 +2378,7 @@ def img_debug():
     if not url:
         return jsonify({"error": "Reikia ?url=..."}), 400
     try:
-        r = _req.get(url, headers={"User-Agent": _UA}, timeout=8)
+        r = _site_get(url, headers={"User-Agent": _UA}, timeout=8)
         full_html = r.text
         status = r.status_code
         patterns = {
@@ -2405,7 +2427,7 @@ def debug_fetch():
     if not site:
         return jsonify({"error": f"Site '{name}' not found", "sites": [s["name"] for s in _SITES]}), 404
     try:
-        r = _req.get(site["url"], headers={
+        r = _site_get(site["url"], headers={
             "User-Agent": _UA,
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
             "Accept-Language": "lt-LT,lt;q=0.9,en;q=0.8",

@@ -15,7 +15,8 @@ from email.utils import parsedate_to_datetime
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "api"))
-from _sites_config import HTTP_SITES, slim_art, norm_url, fix_img, is_spam
+from _sites_config import (HTTP_SITES, slim_art, norm_url, fix_img, is_spam,
+                           proxies_for, parse_ltok, lt_iso)
 
 try:
     import lxml  # noqa: F401
@@ -125,10 +126,16 @@ _HTTP_HEADERS = {
 def fetch_http(site):
     import re as _re
     try:
-        r = _req.get(site["url"], headers=_HTTP_HEADERS, timeout=12)
+        r = _req.get(site["url"], headers=_HTTP_HEADERS, timeout=12,
+                     proxies=proxies_for(site["url"]))
         if r.status_code != 200:
             print(f"  ⚠️  {site['name']}: HTTP {r.status_code}")
             return []
+        if site.get("parser") == "ltok":
+            return [{"site": site["name"], "sport": site.get("sport", ""),
+                     "title": t, "url": u, "date": d, "image": im,
+                     "text": "", "source": "HTTP", "id": art_id(u, t)}
+                    for t, u, d, im in parse_ltok(site, r.text)[:MAX]]
         soup = BeautifulSoup(r.text, PARSER)
         base = site.get("base_url", "")
         articles = []
@@ -137,6 +144,7 @@ def fetch_http(site):
             pat_re = _re.compile(site["link_pattern_re"]) if "link_pattern_re" in site else None
             patterns = site.get("link_patterns") or ([site.get("link_pattern","")] if "link_pattern" in site else [])
             seen = set()
+            link_img = {}   # nuotrauka atskirame <a> be teksto (lkl.lt: <a><img></a> ir <h1><a>)
             for a in soup.find_all("a", href=True):
                 href = a["href"]
                 if pat_re:
@@ -151,10 +159,12 @@ def fetch_http(site):
                 else:
                     title = a.get("title", "").strip() or a.get_text(strip=True)
                 title = _re.sub(r'\s*\(\d+\)\s*$', '', title).strip()
+                img = a.find("img")
+                if img: link_img.setdefault(url, img)
                 if not title or len(title) < 5: continue
                 if url in seen: continue
                 seen.add(url)
-                img = a.find("img")
+                img = img or link_img.get(url)
                 image = None
                 if img:
                     src = img.get("src") or img.get("data-src", "")
@@ -172,7 +182,8 @@ def fetch_http(site):
             for container in soup.select(sel["articles"]):
                 title_el = container.select_one(sel["title"])
                 title = title_el.get_text(strip=True) if title_el else ""
-                link_el = container.select_one(sel["link"])
+                # link "self" – pats konteineris yra <a> (fcdziugas.lt)
+                link_el = container if sel["link"] == "self" else container.select_one(sel["link"])
                 href = link_el.get("href", "") if link_el else ""
                 # santykiniam href be / pridedam / (toplyga.lt "rungtynes-gyvai/..." atvejis)
                 url = href if href.startswith("http") else (base + (href if href.startswith("/") else "/" + href) if href else "")
@@ -181,10 +192,12 @@ def fetch_http(site):
                 if img_el:
                     src = img_el.get("src") or img_el.get("data-src", "")
                     image = fix_img(site, (base + src if src.startswith("/") else src) or None)
+                date_el = container.select_one(sel["date"]) if sel.get("date") else None
                 if title and url:
                     articles.append({
                         "site": site["name"], "sport": site.get("sport", ""),
-                        "title": title, "url": url, "date": "", "image": image,
+                        "title": title, "url": url,
+                        "date": lt_iso(date_el.get("datetime", "")) if date_el else "", "image": image,
                         "text": "", "source": "HTTP", "id": art_id(url, title),
                     })
                 if len(articles) >= MAX: break
