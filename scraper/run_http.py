@@ -123,13 +123,19 @@ _HTTP_HEADERS = {
     "Accept-Encoding": "gzip, deflate",
 }
 
+# Kodėl saitas tuščias ({saitas: "HTTP 403" / "ProxyError"}) – run_all.py anotacijoms.
+# Tik klaidos TIPAS: pilname tekste galėtų būti proxy slaptažodis (repo viešas)
+FETCH_ERR = {}
+
 def fetch_http(site):
     import re as _re
+    FETCH_ERR.pop(site["name"], None)
     try:
         r = _req.get(site["url"], headers=_HTTP_HEADERS, timeout=12,
                      proxies=proxies_for(site["url"]))
         if r.status_code != 200:
             print(f"  ⚠️  {site['name']}: HTTP {r.status_code}")
+            FETCH_ERR[site["name"]] = f"HTTP {r.status_code}"
             return []
         if site.get("parser") == "ltok":
             return [{"site": site["name"], "sport": site.get("sport", ""),
@@ -204,7 +210,8 @@ def fetch_http(site):
 
         return articles
     except Exception as e:
-        print(f"  ❌ {site['name']}: {e}")
+        print(f"  ❌ {site['name']}: {type(e).__name__}")
+        FETCH_ERR[site["name"]] = type(e).__name__
         return []
 
 def fetch_og_image(art, img_sel):

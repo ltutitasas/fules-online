@@ -94,6 +94,15 @@ def tl_hist_writes(all_arts, new_ids, now_iso):
     return [["SET", "tl_hist", json.dumps(hist, ensure_ascii=False), "EX", 86400 * 7]]
 
 
+def _proxy_state():
+    """Ar proxy secret'as pasiekia runą ir ar jo forma tinkama (be reikšmės)."""
+    import re
+    v = os.environ.get("SPORTAS_PROXY", "").strip()
+    if not v:
+        return "nenustatytas"
+    return "nustatytas" if re.fullmatch(r"http://[^:@/\s]+:[^@/\s]+@[\d.]+:\d+", v) else "bloga forma"
+
+
 def main():
     cycles = max(1, int(os.environ.get("CYCLES") or 2))
     interval = float(os.environ.get("CYCLE_INTERVAL") or 55)
@@ -129,7 +138,9 @@ def main():
                   f"naujų {new} · {dt:.1f} s")
             empty = sorted(nm for nm, (_, n) in _counts.items() if n == 0)
             if empty:
-                print(f"::warning title=Tušti saitai (ciklas {i + 1})::{', '.join(empty)}")
+                print(f"::warning title=Tušti saitai (ciklas {i + 1})::"
+                      + ", ".join(f"{n} ({rh.FETCH_ERR[n]})" if n in rh.FETCH_ERR else n for n in empty)
+                      + f" · SPORTAS_PROXY: {_proxy_state()}")
         except Exception as e:
             # Vienas nepavykęs ciklas (pvz. KV tinklo trikdis) nelaužo kitų –
             # kitas ciklas tą patį darbą padarys iš naujo (scrape idempotentiškas)
