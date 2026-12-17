@@ -847,7 +847,7 @@ def run_scraper(mode="all", http_fetch=None, extra_writes=None, rss_fetch=None):
     # nepriklausomai nuo raktų kiekio (7 GET → 1 MGET; taupom 500K/mėn kvotą).
     # SMISMEMBER tik kandidatams (vietoj viso seen_ids/seen_urls seto siuntimosi)
     ids  = [a["id"] for a in all_arts]
-    urls = [a.get("url", "") for a in all_arts]
+    urls = [_norm_url(a.get("url", "")) for a in all_arts]
     chk_cmds = [["MGET", "dates_cache", "first_seen", "scrape_status",
                  "articles", "recent_ids", "articles_hash", "html_ids"],
                 ["SCARD", "seen_ids"]]
@@ -1046,6 +1046,10 @@ def run_scraper(mode="all", http_fetch=None, extra_writes=None, rss_fetch=None):
                 if d:
                     a["date"] = dates_cache[a["id"]] = d
     dates_changed = any(a.get("date") for a in _need_date)
+    # Pataisyta antraštė (tas pats URL, kitas id) – lieka pirminė data, kad
+    # straipsnis neiššoktų į viršų lyg ką tik paskelbtas
+    _date_by_url = {_norm_url(a.get("url", "")): a["date"]
+                    for a in reversed(existing) if a.get("date") and a.get("url")}
     first_seen_changed = False
     for art in all_arts:
         aid = art["id"]
@@ -1053,8 +1057,9 @@ def run_scraper(mode="all", http_fetch=None, extra_writes=None, rss_fetch=None):
             if aid in dates_cache:
                 art["date"] = dates_cache[aid]
             else:
-                art["date"] = now_iso
-                dates_cache[aid] = now_iso
+                art["date"] = ((_date_by_url.get(_norm_url(art.get("url", "")))
+                                if aid not in new_ids else None) or now_iso)
+                dates_cache[aid] = art["date"]
                 dates_changed = True
         # first_seen – visada fiksuojame kada pirmą kartą pamatėme (nepriklausomai nuo RSS datos)
         if aid in new_ids and aid not in first_seen:
@@ -1175,7 +1180,7 @@ def run_scraper(mode="all", http_fetch=None, extra_writes=None, rss_fetch=None):
     if new_ids:
         write_cmds.append(["SADD", "seen_ids"] + list(new_ids))
         write_cmds.append(["EXPIRE", "seen_ids", 86400*30])
-        new_urls = [a["url"] for a in all_arts if a["id"] in new_ids and a.get("url")]
+        new_urls = [_norm_url(a["url"]) for a in all_arts if a["id"] in new_ids and a.get("url")]
         if new_urls:
             write_cmds.append(["SADD", "seen_urls"] + new_urls)
             write_cmds.append(["EXPIRE", "seen_urls", 86400*30])

@@ -295,6 +295,10 @@ su dabartiniu URL. Telegram `notified_ids` raktas irgi pagal saitą+pavadinimą
 (ne id), kad pervadintas straipsnis nesiųstų antro pranešimo.
 Patikrinta su 300 KV straipsnių: pašalinti 4, visi tikri dublikatai.
 
+**LKL pataisytos antraštės** (2026-12-17): lkl.lt pakeitus antraštę pasikeičia ir slug'as,
+bet numeris lieka – `norm_url` palieka tik `/straipsniai/<nr>`. `seen_urls` tikrinami/rašomi
+jau normalizuoti, tad pataisymas nėra nauja naujiena, o data paveldima iš seno įrašo.
+
 ### Teksto formatavimas
 - `_html_to_sportas()` konvertuoja HTML į sportas.lt formatą **išsaugant bold/em**
   (negalima naudoti get_text() – pradangina formatavimą; buvo LKL bug'as)

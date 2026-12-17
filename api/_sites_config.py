@@ -228,8 +228,12 @@ def norm_url(u):
     """URL normalizavimas dedup'ui. toplyga.lt gyvų rungtynių puslapis
     /rungtynes-gyvai/... pasibaigus mačui tampa /rungtynes/... (tas pats ID gale) –
     tai TAS PATS straipsnis: ataskaita turi PAKEISTI seną GYVAI įrašą, kurio
-    nuotrauką toplyga.lt po mačo ištrina (liktų kortelė be foto + dublikatas)."""
-    return (u or "").replace("/rungtynes-gyvai/", "/rungtynes/")
+    nuotrauką toplyga.lt po mačo ištrina (liktų kortelė be foto + dublikatas).
+    lkl.lt pataisius antraštę keičiasi ir nuoroda (/straipsniai/9127/<slug>), bet
+    numeris lieka – straipsnį atpažįstam pagal jį."""
+    import re
+    u = (u or "").replace("/rungtynes-gyvai/", "/rungtynes/")
+    return re.sub(r"^(https?://)(?:www\.)?(lkl\.lt/straipsniai/\d+)/.*$", r"\1\2", u)
 
 # Laukai, kurie saugomi KV "articles" sąraše (slim – be html_content/text,
 # kad /api/articles atsakymas ir KV srautas būtų maži)
