@@ -301,6 +301,9 @@ Patikrinta su 300 KV straipsnių: pašalinti 4, visi tikri dublikatai.
 bet numeris lieka – `norm_url` palieka tik `/straipsniai/<nr>`. `seen_urls` tikrinami/rašomi
 jau normalizuoti, tad pataisymas nėra nauja naujiena, o data paveldima iš seno įrašo.
 
+**HTML kodai pavadinimuose** (`&quot;`, hockey.lt): iššifruojami `run_scraper` viduje po
+KV skaitymo, NE fetch metu – id skaičiuojamas iš neapdoroto pavadinimo ir turi nesikeisti.
+
 ### Teksto formatavimas
 - `_html_to_sportas()` konvertuoja HTML į sportas.lt formatą **išsaugant bold/em**
   (negalima naudoti get_text() – pradangina formatavimą; buvo LKL bug'as)

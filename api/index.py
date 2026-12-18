@@ -1,5 +1,6 @@
 from flask import Flask, request, jsonify, Response
 import json, os, sys, time, requests as _req, hashlib, feedparser
+from html import escape as _html_escape, unescape as _html_unescape
 from datetime import datetime, timedelta, timezone
 from bs4 import BeautifulSoup as _BS4
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -881,6 +882,12 @@ def run_scraper(mode="all", http_fetch=None, extra_writes=None, rss_fetch=None):
     # ...ir jau KV gulintį šlamštą (kitaip senos šiukšlės liktų iki TTL/300 ribos)
     existing = [a for a in existing
                 if _url_ok(a.get("url", "")) and not _is_spam(a.get("title", ""))]
+    # hockey.lt title atribute kabutės užkoduotos dvigubai (&amp;quot;) – pavadinime
+    # likdavo matomas „&quot;". Iššifruojam ČIA, o ne parsiunčiant: id skaičiuojamas
+    # iš neapdoroto pavadinimo, tad nepasikeičia ir seni straipsniai netampa naujais
+    for a in all_arts + existing:
+        if "&" in (a.get("title") or ""):
+            a["title"] = _html_unescape(a["title"])
     id_seen  = (chk[2] if len(chk) > 2 else None) or [0] * len(ids)
     url_seen = (chk[3] if len(chk) > 3 else None) or [0] * len(ids)
     # scrape_status atnaujinam TAUPIAI: "ok" laikas keičiamas tik jei senesnis nei
@@ -1276,7 +1283,8 @@ def run_scraper(mode="all", http_fetch=None, extra_writes=None, rss_fetch=None):
             for a in new_arts:
                 sport_icon = {"futbolas":"⚽","krepšinis":"🏀","ledo ritulys":"🏒","kitas sportas":"🏅"}
                 icon = sport_icon.get(a.get("sport",""), "🏆")
-                lines.append(f'{icon} <a href="{a["url"]}">{a["title"]}</a>')
+                lines.append(f'{icon} <a href="{_html_escape(a["url"])}">'
+                             f'{_html_escape(a["title"], quote=False)}</a>')
             extra = len(notify_arts) - 5
             if extra > 0:
                 lines.append(f"\n+{extra} daugiau naujienų")
